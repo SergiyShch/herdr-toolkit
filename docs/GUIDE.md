@@ -42,6 +42,7 @@ The installer:
 - copies `toolkit/layouts/toolkit.json` to `~/.config/herdr-app/layouts/`;
 - copies the mods `toolkit-tabs`, `toolkit-panel`, `toolkit-open-with`, `toolkit-settings` and `toolkit-chrome` to `~/.config/herdr-app/mods/`;
 - adds four keys to the `layout:toolkit` section of `keys.json`;
+- fixes Herdr's own `worktree` mod (0.1.15 and 0.1.16), where Enter in **Open worktree** creates a worktree instead of opening the one you picked. It only edits code that still has the bug, and says so when Herdr's code has changed;
 - runs `herdr-app check` on each mod.
 
 It refuses to overwrite a mod or layout of the same name that it didn't install. It marks its own mods with a `.herdr-toolkit` file.
@@ -440,6 +441,7 @@ Replace any agent task's first message with `prompts.<task>`. The tasks are `rev
 | PR or Issues: "The GitHub CLI is not installed." | Install `gh` and run `gh auth login`. |
 | PR or Issues: "… can't see owner/repo" | None of your `gh` logins can read that repository. Run `gh auth login` with an account that can, then **Try again**. If one can but wasn't picked, choose it from the panel's gh menu, or pin it in settings → GitHub. |
 | PR or Issues: "GitHub could not be read." | The first line of `gh`'s error is shown. Usually auth (`gh auth status`) or a repository whose `origin` isn't on GitHub. |
+| Enter in **Open worktree** doesn't open the worktree | Herdr restored its own `worktree` mod, as it does on every start and update (your patched copy goes to `mods/worktree-edited*`). Run `scripts/install.sh` again. |
 | "No repository here" | The focused pane isn't inside a git repository. Click into one. |
 | "Issues are turned off for this repository." | Issues are disabled on GitHub for that repository. |
 | No context % on a Claude tab | No snapshot yet (see [§5](#5-claude-code-context)), or no reading matched (several Claude panes in one folder, and a title that isn't the session name). Check that `claude-statusline.json` updates when that agent works. |

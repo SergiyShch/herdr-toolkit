@@ -107,6 +107,12 @@ User docs live in `docs/GUIDE.md`. Its §11 "How it is built" covers the file ma
 - With `tabs.wrap` (on) the tabs sit in a `flex_wrap` row; its `on_size_change` height is the bar's height, applied with `layout.resize { id: "tabs", px }` (never under 42, the layout's one-row size). The root is `items_start` so that row measures its content, not the block.
 - The SDK has `gap_x`/`gap_y`, not `row_gap`.
 
+## Herdr's worktree mod (`patch_worktree` in `install.sh`)
+
+- Herdr 0.1.15/0.1.16 ship a bug in `mods/worktree`: Enter in Open worktree hits the filter input's `submit` → `go()` → `create()`. The installer patches it in place: `submit` calls `open()` when `this.opening`, and `go()` returns in that mode.
+- It replaces exact strings only: already patched → silent; strings missing → prints a note and leaves the file alone (check whether Herdr fixed it, then update or drop the step).
+- Herdr restores shipped mods on every start and update, moving the edited copy to `mods/worktree-edited`, `-edited-2`, …: rerun `scripts/install.sh` after one.
+
 ## Editor button
 
 - Drops `toolkit-open-with` down under itself: `openOverlay({ kind: "popup", at: { x, y } })` from the button's `bounds` (taken on mouse down), right edges aligned. `⌘⇧O` (keys.json `mod.open`) still uses mod.json's `at: "top"`.

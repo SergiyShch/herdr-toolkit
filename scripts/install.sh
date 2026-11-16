@@ -44,6 +44,36 @@ if changed and mode != "dry":
 PY
 }
 
+# Herdr's shipped worktree mod (0.1.15, 0.1.16): Enter in "Open worktree" lands on the filter
+# box's submit, which creates a worktree instead of opening the chosen one. Patch it
+# in place while the shipped code still has the bug; Herdr restores its own copy on
+# every start and update (moving ours to mods/worktree-edited*), so each install reapplies it.
+patch_worktree() {
+  python3 - "$dest/mods/worktree/main.js" "$mode" <<'PY'
+import os, sys
+path, mode = sys.argv[1:3]
+if not os.path.exists(path): sys.exit(0)
+s = open(path).read()
+fixes = [
+    ('    this.input.on("submit", (_e, cx) => this.go(cx));\n',
+     '    // The filter box has the keyboard, so its submit is Enter: open the chosen checkout, never create one.\n'
+     '    this.input.on("submit", (_e, cx) => (this.opening ? this.open(this.shown()[this.at]) : this.go(cx)));\n'),
+    ('  go(cx) {\n    if (this.busy || !this.repo) return;\n',
+     '  go(cx) {\n    if (this.busy || !this.repo || this.opening) return;\n'),
+]
+if all(new in s for _, new in fixes): sys.exit(0)  # already patched
+if not all(s.count(old) == 1 for old, _ in fixes):
+    print("mods/worktree: code changed since Herdr 0.1.16; Enter patch not applied (check whether Herdr fixed it)")
+    sys.exit(0)
+if mode == "dry":
+    print("would: patch mods/worktree/main.js (Enter opens the chosen worktree)"); sys.exit(0)
+for old, new in fixes: s = s.replace(old, new)
+tmp = path + ".toolkit-tmp"
+open(tmp, "w").write(s); os.replace(tmp, path)
+print("mods/worktree: patched Enter in Open worktree")
+PY
+}
+
 if [ "$mode" = remove ]; then
   run rm -f "$dest/layouts/toolkit.json" "$dest/toolkit-space-env.zsh"
   for m in $mods; do [ -f "$dest/mods/$m/.herdr-toolkit" ] && run rm -rf "$dest/mods/$m"; done
@@ -70,6 +100,7 @@ for m in $mods; do
   run touch "$dest/mods/$m/.herdr-toolkit"
 done
 merge_keys add
+patch_worktree
 # The shell snippet: per-space environment for new terminals (~/.zshrc sources it).
 run cp "$src/shell/space-env.zsh" "$dest/toolkit-space-env.zsh"
 if [ "$mode" != dry ] && ! grep -qs "toolkit-space-env.zsh" "$HOME/.zshrc"; then
@@ -78,5 +109,6 @@ if [ "$mode" != dry ] && ! grep -qs "toolkit-space-env.zsh" "$HOME/.zshrc"; then
 fi
 if [ "$mode" != dry ] && command -v herdr-app >/dev/null 2>&1; then
   for m in $mods; do herdr-app check "$dest/mods/$m"; done
+  [ -d "$dest/mods/worktree" ] && herdr-app check "$dest/mods/worktree"
   echo "Installed. Switch to it: herdr-app do layout.switch --name toolkit   (ctrl-shift-l goes back)"
 fi
