@@ -43,6 +43,7 @@ The installer:
 - copies the mods `toolkit-tabs`, `toolkit-panel`, `toolkit-open-with`, `toolkit-settings` and `toolkit-chrome` to `~/.config/herdr-app/mods/`;
 - adds four keys to the `layout:toolkit` section of `keys.json`;
 - fixes Herdr's own `worktree` mod (0.1.15 and 0.1.16), where Enter in **Open worktree** creates a worktree instead of opening the one you picked. It only edits code that still has the bug, and says so when Herdr's code has changed;
+- lets Herdr's **New worktree** start your agent instead of a shell (settings → Agent tasks), by adding a few lines to the same mod;
 - runs `herdr-app check` on each mod.
 
 It refuses to overwrite a mod or layout of the same name that it didn't install. It marks its own mods with a `.herdr-toolkit` file.
@@ -387,6 +388,8 @@ It looks like Herdr's own Settings and saves as you click. There is no Save butt
 | | Pinned | none | `owner/name=login, …`; wins over the space's account |
 | **Agent tasks** | Start tasks with | Claude Code | any installed agent, or the first installed |
 | | Tasks | all on | Code review · Describe change · Explain · Address feedback · Resolve conflicts · Start on issue |
+| | Start new worktrees with it | off | **New worktree** opens the agent (the space's own command first) instead of a shell |
+| | A space's own command | none | every space on this computer: a command run in an interactive zsh, so aliases work (e.g. `claude-ad` for a second Claude account). Used by tasks and new worktrees; a worktree's space uses its repository's space's command |
 | | Prompts | built-in | file only, see below |
 | **Claude context** | Show context on tabs | on | |
 | | Warn from | 80% | 50–100 |
@@ -441,6 +444,7 @@ Replace any agent task's first message with `prompts.<task>`. The tasks are `rev
 | PR or Issues: "The GitHub CLI is not installed." | Install `gh` and run `gh auth login`. |
 | PR or Issues: "… can't see owner/repo" | None of your `gh` logins can read that repository. Run `gh auth login` with an account that can, then **Try again**. If one can but wasn't picked, choose it from the panel's gh menu, or pin it in settings → GitHub. |
 | PR or Issues: "GitHub could not be read." | The first line of `gh`'s error is shown. Usually auth (`gh auth status`) or a repository whose `origin` isn't on GitHub. |
+| New worktree opens a shell again | Same cause: Herdr restored its `worktree` mod. Run `scripts/install.sh` again. |
 | Enter in **Open worktree** doesn't open the worktree | Herdr restored its own `worktree` mod, as it does on every start and update (your patched copy goes to `mods/worktree-edited*`). Run `scripts/install.sh` again. |
 | "No repository here" | The focused pane isn't inside a git repository. Click into one. |
 | "Issues are turned off for this repository." | Issues are disabled on GitHub for that repository. |

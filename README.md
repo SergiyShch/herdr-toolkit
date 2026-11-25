@@ -46,6 +46,7 @@ without their whole layouts: no pane strip, no new sidebar, no tracker setup.
   - **Several `gh` accounts?** Link each space to one from the account menu in the panel header, or log in to a new one there and it links itself. Unlinked spaces use the account that can see the repository, found automatically.
 - **Tabs that name themselves.** An unnamed tab shows the Jira key its branch carries (`DS-1234`) or its agent's own title. A name you type always wins.
 - **Jira everywhere.** Set your site and every key like `DS-1234` links to its ticket: on tabs (`⌘⌥J`), pull request titles, branches, descriptions and comments, issues, and Markdown previews.
+- **An agent per space.** Give a space its own agent command, such as `claude-ad` for a work Claude account. Tasks use it, and so does **New worktree**, which can open the agent instead of a shell.
 - **Claude Code context %** on each Claude tab, from its status line. An idle agent keeps its last reading, dimmed, with its age in the tooltip.
 - **gcloud login at a glance.** A chip shows whether you're logged in and to which project. A small button runs `gcloud auth login`. Lock a space to a gcloud configuration from the chip's menu, and new terminals in that space use it.
 - **Your editor, one key away.** A Finder button opens the focused pane's folder in Finder. `⌘⇧O` or the **Editor** button opens the pane's folder, or a file from Files, in Cursor, VS Code, Zed, Windsurf, Sublime, a JetBrains IDE, Xcode, or Neovim, Helix or Vim in a split.

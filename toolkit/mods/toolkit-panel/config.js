@@ -51,6 +51,9 @@ export const DEFAULTS = {
   },
   agent: {
     prefer: "claude",        // programs.json key of the agent tasks start with; "" = first installed
+    worktree: false,         // New worktree opens the agent instead of a shell (installer patches Herdr's worktree dialog)
+    spaces: {},              // a space's own agent command: { "<space id>": "claude-ad" }, run in an interactive
+                             // zsh so aliases work. Covers worktree spaces of the same repository. Wins over prefer
   },
   pr: {
     refreshSeconds: 60,

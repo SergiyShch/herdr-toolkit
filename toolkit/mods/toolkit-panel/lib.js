@@ -333,13 +333,36 @@ export const NOT_FOUND = /could not resolve to a repository|not found \(http 404
 // Starts the preferred installed agent (settings: agent.prefer) in a new tab of the
 // space, in `folder`, with `task` as its first message. The tab gets `name`:
 // a name given here counts as typed, so it wins over the automatic one.
+// A space's own command (agent.spaces) wins: e.g. claude-ad for a work account.
 export function startAgent({ name, folder, task, on, space }) {
-  return knownAgents({ on }).then((list) => {
+  return spaceAgent(space, folder, on).then(async (own) => {
+    if (own) return run("tab.new", { name, space, folder, argv: own, task });
+    const list = await knownAgents({ on });
     const prefer = cfg().agent.prefer;
     const agent = (prefer ? list.find((a) => a.installed && a.key === prefer) : null) ?? list.find((a) => a.installed);
     if (!agent) throw new Error("no agent is installed");
     run("tab.new", { name, space, folder, argv: agent.run, task });
   }).catch((e) => notify({ title: "Could not start the agent", body: String(e?.message ?? e), level: "error" }));
+}
+
+// The argv of the space's own agent command (agent.spaces), or null. A space without
+// one borrows the link of a space in the same repository's main checkout, so worktree
+// spaces follow their repo. Runs in an interactive login zsh so aliases (claude-ad) work.
+// Herdr's worktree dialog carries a copy of this rule (install.sh, patch_worktree).
+export async function spaceAgent(space, folder, on) {
+  const links = cfg().agent.spaces ?? {};
+  const wrap = (cmd) => ["/bin/zsh", "-lic", cmd];
+  if (links[space]) return wrap(links[space]);
+  if (!folder || !Object.keys(links).length) return null;
+  const r = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: folder, on });
+  const common = r.code === 0 ? r.stdout.trim() : "";
+  if (!common) return null;
+  const main = common.endsWith("/.git") ? common.slice(0, -5) : common;
+  const inRepo = (f) => (f = f?.replace(/\/+$/, "")) && (f === main || f.startsWith(`${main}/`));
+  // A space's folder is where it was made (often ~): its terminals' live folders count too.
+  const folders = (s) => [s?.folder, ...panes().filter((p) => s?.tabs?.some((t) => t.id === p.tab)).map((p) => p.cwd)];
+  const id = Object.keys(links).find((k) => folders(spaces().find((s) => s.id === k)).some(inRepo));
+  return id ? wrap(links[id]) : null;
 }
 
 // Design tokens shared by the PR and Issues panels (Kanso's Spend scale).

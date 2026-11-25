@@ -48,29 +48,49 @@ PY
 # box's submit, which creates a worktree instead of opening the chosen one. Patch it
 # in place while the shipped code still has the bug; Herdr restores its own copy on
 # every start and update (moving ours to mods/worktree-edited*), so each install reapplies it.
+# A second patch lets a new worktree start an agent (agent.worktree, agent.spaces): its
+# space.new gets the argv from toolkitAgent(), appended from toolkit/worktree-agent.js.
+# Each patch applies on its own, and only while its exact strings are there.
 patch_worktree() {
-  python3 - "$dest/mods/worktree/main.js" "$mode" <<'PY'
+  python3 - "$dest/mods/worktree/main.js" "$mode" "$src/worktree-agent.js" <<'PY'
 import os, sys
-path, mode = sys.argv[1:3]
+path, mode, agent_js = sys.argv[1:4]
 if not os.path.exists(path): sys.exit(0)
 s = open(path).read()
-fixes = [
-    ('    this.input.on("submit", (_e, cx) => this.go(cx));\n',
-     '    // The filter box has the keyboard, so its submit is Enter: open the chosen checkout, never create one.\n'
-     '    this.input.on("submit", (_e, cx) => (this.opening ? this.open(this.shown()[this.at]) : this.go(cx)));\n'),
-    ('  go(cx) {\n    if (this.busy || !this.repo) return;\n',
-     '  go(cx) {\n    if (this.busy || !this.repo || this.opening) return;\n'),
+patches = [
+    ("Enter in Open worktree", [
+        ('    this.input.on("submit", (_e, cx) => this.go(cx));\n',
+         '    // The filter box has the keyboard, so its submit is Enter: open the chosen checkout, never create one.\n'
+         '    this.input.on("submit", (_e, cx) => (this.opening ? this.open(this.shown()[this.at]) : this.go(cx)));\n'),
+        ('  go(cx) {\n    if (this.busy || !this.repo) return;\n',
+         '  go(cx) {\n    if (this.busy || !this.repo || this.opening) return;\n'),
+    ], ""),
+    ("agent in new worktrees", [
+        ('import { run, props, closeOverlay, theme, spaces, panes, exec, home, appHome, readTextFile } from "herdr";\n',
+         'import { run, props, closeOverlay, theme, spaces, panes, exec, home, appHome, readTextFile, knownAgents } from "herdr";\n'),
+        ('    run("space.new", { folder: path, machine: this.on ?? "", tab: p.tab, argv: p.argv });\n',
+         '    // herdr-toolkit: with agent.worktree on, the agent starts instead of a shell.\n'
+         '    run("space.new", { folder: path, machine: this.on ?? "", tab: p.tab, argv: p.argv ?? await toolkitAgent(p.space, this.repo.main, this.on) });\n'),
+    ], open(agent_js).read()),
 ]
-if all(new in s for _, new in fixes): sys.exit(0)  # already patched
-if not all(s.count(old) == 1 for old, _ in fixes):
-    print("mods/worktree: code changed since Herdr 0.1.16; Enter patch not applied (check whether Herdr fixed it)")
-    sys.exit(0)
+done = []
+for name, fixes, tail in patches:
+    if all(new in s for _, new in fixes):  # already patched; refresh an appended helper that changed
+        at = s.find(tail[:60]) if tail else -1
+        if at >= 0 and s[at:] != tail: s = s[:at] + tail; done.append(name + " (updated)")
+        continue
+    if not all(s.count(old) == 1 for old, _ in fixes):
+        print(f"mods/worktree: code changed since Herdr 0.1.16; {name} not patched (check what Herdr changed)")
+        continue
+    for old, new in fixes: s = s.replace(old, new)
+    s += tail
+    done.append(name)
+if not done: sys.exit(0)
 if mode == "dry":
-    print("would: patch mods/worktree/main.js (Enter opens the chosen worktree)"); sys.exit(0)
-for old, new in fixes: s = s.replace(old, new)
+    print("would: patch mods/worktree/main.js (" + ", ".join(done) + ")"); sys.exit(0)
 tmp = path + ".toolkit-tmp"
 open(tmp, "w").write(s); os.replace(tmp, path)
-print("mods/worktree: patched Enter in Open worktree")
+print("mods/worktree: patched " + ", ".join(done))
 PY
 }
 

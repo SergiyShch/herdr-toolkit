@@ -295,6 +295,34 @@ export default class Settings extends View {
     ];
   }
 
+  // One command box per space on this computer (agent.spaces: space id -> command),
+  // plus links to spaces that are gone. Inputs are made the first time a space shows.
+  agentSpaceRows(t, c) {
+    const links = c.agent.spaces ?? {};
+    const save = (id, cmd) => {
+      const next = { ...(get("agent.spaces") ?? {}) };
+      if (cmd) next[id] = cmd; else delete next[id];
+      if (JSON.stringify(next) !== JSON.stringify(get("agent.spaces") ?? {})) this.set("agent.spaces", next);
+    };
+    const gone = Object.keys(links).filter((id) => !spaces().some((s) => s.id === id));
+    return [
+      ...spaces().filter((s) => !s.machine).map((s) => {
+        const path = `agent.spaces.${s.id}`;
+        if (!this.inputs[path]) {
+          const input = InputState.new({ placeholder: "claude-ad" });
+          input.set_value(links[s.id] ?? "");
+          const done = () => save(s.id, input.value().trim());
+          input.on("submit", done);
+          input.on("blur", done);
+          this.inputs[path] = input;
+        }
+        return this.text(t, path, `${s.name}${s.active ? " · this space" : ""}`, links[s.id] ? `Runs ${links[s.id]}` : "The agent above");
+      }),
+      ...gone.map((id, i) => this.row(t, "A space that's closed", `Runs ${links[id]}`,
+        this.button(t, `set-agent-gone-${i}`, "Remove", () => save(id, null)))),
+    ];
+  }
+
   agentPage(t, c) {
     const options = [["", "First installed"], ...(this.agents ?? []).slice(0, 4).map((a) => [a.key, a.name])];
     if (c.agent.prefer && !options.some(([k]) => k === c.agent.prefer)) options.push([c.agent.prefer, c.agent.prefer]);
@@ -302,6 +330,10 @@ export default class Settings extends View {
     return v_flex().w_full()
       .child(this.heading(t, "Agent"))
       .child(this.choice(t, "agent.prefer", "Start tasks with", "Each task opens a new tab running this agent", options))
+      .child(this.toggle(t, "agent.worktree", "Start new worktrees with it", "New worktree opens the agent instead of a shell"))
+      .child(this.heading(t, "A space's own command"))
+      .child(div().pb(8).text_size(12.5).text_color(t.muted).child("Run in an interactive zsh, so aliases work (e.g. claude-ad for another Claude account). Used by tasks and new worktrees; worktree spaces follow their repository's space. Empty: the agent above."))
+      .children(this.agentSpaceRows(t, c))
       .child(this.chips(t, "Tasks", "Buttons in the PR and Issues panels", [["pr.tasks.review", "Code review"], ["pr.tasks.describe", "Describe change"], ["pr.tasks.explain", "Explain"],
         ["pr.tasks.feedback", "Address feedback"], ["pr.tasks.conflicts", "Resolve conflicts"], ["issues.startButton", "Start on issue"]]))
       .child(this.row(t, "Prompts", custom.length ? `Your own in toolkit.json: ${custom.join(", ")}` : "Built-in. Override any in toolkit.json under \"prompts\".",

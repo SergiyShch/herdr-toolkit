@@ -111,7 +111,15 @@ User docs live in `docs/GUIDE.md`. Its §11 "How it is built" covers the file ma
 
 - Herdr 0.1.15/0.1.16 ship a bug in `mods/worktree`: Enter in Open worktree hits the filter input's `submit` → `go()` → `create()`. The installer patches it in place: `submit` calls `open()` when `this.opening`, and `go()` returns in that mode.
 - It replaces exact strings only: already patched → silent; strings missing → prints a note and leaves the file alone (check whether Herdr fixed it, then update or drop the step).
+- A second patch (`agent in new worktrees`) adds `knownAgents` to its import and gives `create()`'s `space.new` `argv: p.argv ?? await toolkitAgent(p.space, this.repo.main, this.on)`. `toolkitAgent` lives in `toolkit/worktree-agent.js`, appended to the file; a rerun replaces the appended block when that file changed. Each patch applies on its own.
 - Herdr restores shipped mods on every start and update, moving the edited copy to `mods/worktree-edited`, `-edited-2`, …: rerun `scripts/install.sh` after one.
+
+## Agent per space (`agent.worktree`, `agent.spaces`)
+
+- `agent.spaces`: space id → a shell command (`claude-ad`, an alias for `CLAUDE_CONFIG_DIR=~/.claude-ad claude`). The argv is `["/bin/zsh", "-lic", cmd]`, since aliases only expand in an interactive shell; Herdr wraps argv in its own `zsh -lic '"$@"; exec "$0" -li'`, so a shell stays when the agent quits.
+- A space without a link uses a linked space in the same repository: one whose `folder` or any pane's live `cwd` is the main checkout (`git rev-parse --git-common-dir`) or inside it. A space's `folder` is where it was made (AD WEB's is `~`), so the panes' cwd is what matches.
+- Two copies of the rule: `spaceAgent()` in `toolkit-panel/lib.js` (`startAgent`, the PR/Issues tasks) and `toolkitAgent()` in `toolkit/worktree-agent.js` (Herdr's worktree mod, which reads `toolkit.json` itself). Change both.
+- Settings → Agent tasks: a text box per local space (inputs made lazily, saved on submit/blur).
 
 ## Editor button
 
