@@ -13,7 +13,7 @@ async function toolkitAgent(spaceId, main, on) {
   // A space's folder is where it was made (often ~): its terminals' live folders count too.
   const folders = (s) => [s?.folder, ...panes().filter((p) => s?.tabs?.some((t) => t.id === p.tab)).map((p) => p.cwd)];
   const id = links[spaceId] ? spaceId : Object.keys(links).find((k) => folders(spaces().find((s) => s.id === k)).some(inRepo));
-  if (id) return ["/bin/zsh", "-lic", links[id]];
+  if (id) return ["/bin/zsh", "-lic", `${links[id]} "$@"`, "zsh"];  // "$@": Herdr appends a task to argv
   const list = await knownAgents({ on }).catch(() => []);
   const prefer = c.prefer ?? "claude";
   return ((prefer ? list.find((a) => a.installed && a.key === prefer) : null) ?? list.find((a) => a.installed))?.run;

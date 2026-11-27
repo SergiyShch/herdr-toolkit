@@ -116,7 +116,7 @@ User docs live in `docs/GUIDE.md`. Its §11 "How it is built" covers the file ma
 
 ## Agent per space (`agent.worktree`, `agent.spaces`)
 
-- `agent.spaces`: space id → a shell command (`claude-ad`, an alias for `CLAUDE_CONFIG_DIR=~/.claude-ad claude`). The argv is `["/bin/zsh", "-lic", cmd]`, since aliases only expand in an interactive shell; Herdr wraps argv in its own `zsh -lic '"$@"; exec "$0" -li'`, so a shell stays when the agent quits.
+- `agent.spaces`: space id → a shell command (`claude-ad`, an alias for `CLAUDE_CONFIG_DIR=~/.claude-ad claude`). The argv is `["/bin/zsh", "-lic", `${cmd} "$@"`, "zsh"]`, since aliases only expand in an interactive shell. Herdr appends `task` (the first message) to argv, so without `"$@"` it lands in `$0` and is lost; Herdr wraps argv in its own `zsh -lic '"$@"; exec "$0" -li'`, so a shell stays when the agent quits.
 - A space without a link uses a linked space in the same repository: one whose `folder` or any pane's live `cwd` is the main checkout (`git rev-parse --git-common-dir`) or inside it. A space's `folder` is where it was made (AD WEB's is `~`), so the panes' cwd is what matches.
 - Two copies of the rule: `spaceAgent()` in `toolkit-panel/lib.js` (`startAgent`, the PR/Issues tasks) and `toolkitAgent()` in `toolkit/worktree-agent.js` (Herdr's worktree mod, which reads `toolkit.json` itself). Change both.
 - Settings → Agent tasks: a text box per local space (inputs made lazily, saved on submit/blur).
@@ -129,6 +129,14 @@ User docs live in `docs/GUIDE.md`. Its §11 "How it is built" covers the file ma
 
 - Every section is `card(c)` (bordered, `c.card` = theme `raised`) with `section()` as its header band; `block()`/the card's inner `v_flex().px(G.md).py(G.sm)` pads the content. The top of the PR is a card too: branch chips, a verdict badge, stat tiles, then the actions.
 - Actions are `pill()` (bordered buttons); `quietLink()` stays for "Show more" and the like.
+
+## PR agent sessions (`pr.js`)
+
+- `agentTask` records each task's tab in shared `toolkit.pr.sessions` (saved in `shared.json`): `"url|task"` → `{ url, task, space, name, before, tab, at }`. `run()` returns null, so the tab is found later by name (`#12 Review`) among the space's tabs not in `before`; `liveSessions()` (pure, exported) resolves, prunes (tab closed, or none within 60 s; a missing space only after 14 days, since remote spaces load late) and returns `keep` when the record changed. `render` writes it back.
+- State is the tab's agent (`agents()` by `tab`): working (+ `working_since`), blocked, done, idle; no agent = it quit. A 30 s timer re-renders while one works.
+- One session per PR and task: `agentTask` opens the live one (`space.select`, `tab.select`, `agent.focus`). List rows wrap the row `Button` and the strip in one bordered block; the strip is a sibling, not inside the button.
+- `startAgent` resolves true/false so failures aren't recorded. Herdr appends `task` to argv: see the `"$@"` note under Agent per space.
+- The user's `prompts.review` is `/review-pr {url}` (their skill); the built-in prompt stays the default.
 
 ## Diff colours
 

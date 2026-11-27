@@ -169,6 +169,13 @@ The panel shows **one pull request**: the current branch's own. If the branch ha
 - ↗ opens it in the browser;
 - **Review** and **Describe** start those agent tasks for that pull request.
 
+**Agent sessions.** Each task opens its own tab (`#12 Review`), and the panel keeps track of it:
+
+- On the list, a row with a session gets a strip attached under it: a dot and a word for the agent's state (**Reviewing · 4 min** while it works, **Review needs you** when it asks something, **Review ready** when it finishes, **Review session** once you've seen it), the agent's own title, and **Open**, which takes you to that tab. Its **Review** link goes away while the session is open.
+- On a single pull request the same strip sits in the top card, under the title. **Review** sits next to **Merge**, and **Code review** in *Ask your agent* reads **Open review** while one is open.
+- One session per pull request and task: pressing it again opens the one you have. Close the tab to start fresh. The strip goes when its tab closes, and survives a restart.
+- To run a skill instead of the built-in prompt, set `prompts.review` to `"/review-pr {url}"` ([custom prompts](#custom-prompts)).
+
 The pull request view, top to bottom:
 
 | Section | Contents |
@@ -432,6 +439,8 @@ Replace any agent task's first message with `prompts.<task>`. The tasks are `rev
   }
 }
 ```
+
+A prompt can be a slash command: `"review": "/review-pr {url}"` runs your Claude Code skill on the pull request.
 
 ---
 

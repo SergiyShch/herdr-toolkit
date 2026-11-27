@@ -334,15 +334,17 @@ export const NOT_FOUND = /could not resolve to a repository|not found \(http 404
 // space, in `folder`, with `task` as its first message. The tab gets `name`:
 // a name given here counts as typed, so it wins over the automatic one.
 // A space's own command (agent.spaces) wins: e.g. claude-ad for a work account.
+// Resolves true once the tab is asked for, false when it couldn't start.
 export function startAgent({ name, folder, task, on, space }) {
   return spaceAgent(space, folder, on).then(async (own) => {
-    if (own) return run("tab.new", { name, space, folder, argv: own, task });
+    if (own) { run("tab.new", { name, space, folder, argv: own, task }); return true; }
     const list = await knownAgents({ on });
     const prefer = cfg().agent.prefer;
     const agent = (prefer ? list.find((a) => a.installed && a.key === prefer) : null) ?? list.find((a) => a.installed);
     if (!agent) throw new Error("no agent is installed");
     run("tab.new", { name, space, folder, argv: agent.run, task });
-  }).catch((e) => notify({ title: "Could not start the agent", body: String(e?.message ?? e), level: "error" }));
+    return true;
+  }).catch((e) => { notify({ title: "Could not start the agent", body: String(e?.message ?? e), level: "error" }); return false; });
 }
 
 // The argv of the space's own agent command (agent.spaces), or null. A space without
@@ -351,7 +353,8 @@ export function startAgent({ name, folder, task, on, space }) {
 // Herdr's worktree dialog carries a copy of this rule (install.sh, patch_worktree).
 export async function spaceAgent(space, folder, on) {
   const links = cfg().agent.spaces ?? {};
-  const wrap = (cmd) => ["/bin/zsh", "-lic", cmd];
+  // Herdr appends the task (first message) to argv: "$@" passes it on ($0 is "zsh").
+  const wrap = (cmd) => ["/bin/zsh", "-lic", `${cmd} "$@"`, "zsh"];
   if (links[space]) return wrap(links[space]);
   if (!folder || !Object.keys(links).length) return null;
   const r = await exec("git", ["rev-parse", "--path-format=absolute", "--git-common-dir"], { cwd: folder, on });

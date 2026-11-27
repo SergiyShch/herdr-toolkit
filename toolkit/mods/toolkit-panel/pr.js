@@ -20,9 +20,10 @@
 // shown); adds Code review and Describe change agent tasks, and an open-in-browser
 // button on each row of the open list. Each section is a bordered card with a
 // header band; the numbers are small tiles and the actions bordered buttons.
+// Tracks the agent session each task opens (a progress row under the PR, Open).
 import { div, svg } from "gpui-kit";
 import { v_flex, h_flex, Button, Popover, Input, InputState, TextView } from "gpui-base";
-import { exec, notify, theme } from "herdr";
+import { exec, notify, theme, spaces, agents, shared, setShared, run } from "herdr";
 import { location, key, diffRows, isShown, ICON, G, tokens, ago, clock, labelColor, openUrl, startAgent, cfg, prompt, ghAs, ghAccount, forgetGhAccount, noAccess, NOT_FOUND, ghLogins, accountPicker, accountKey, jiraChips, linkJira, createPr } from "./lib.js";
 
 const FIELDS = "number,title,body,state,isDraft,url,author,baseRefName,headRefName,mergeable,mergeStateStatus,reviewDecision,statusCheckRollup,latestReviews,reviewRequests,assignees,labels,additions,deletions,changedFiles,files,comments,updatedAt";
@@ -80,6 +81,38 @@ const PROMPTS = {
 };
 const TASK_NAMES = { review: "Review", describe: "Describe", explain: "Explain", feedback: "Feedback", conflicts: "Conflicts" };
 
+// ---- The agent session each task opens -------------------------------------------
+// run() returns nothing, so a task's tab is found by its name: the first tab called
+// "#12 Review" in its space that wasn't there when the task started. Kept in shared
+// (saved across restarts) as "url|task" -> { url, task, space, name, before, tab, at };
+// an entry goes when its tab closes, or when no tab shows up within a minute.
+const SESSIONS = "toolkit.pr.sessions";
+const START_GRACE = 60000, FORGET_SPACE = 14 * 86400000;
+const SESSION_WORDS = { review: ["Reviewing", "Review"], describe: ["Describing", "Description"], explain: ["Explaining", "Explanation"], feedback: ["Addressing feedback", "Feedback"], conflicts: ["Resolving conflicts", "Conflicts"] };
+
+// The live sessions by pull request URL, each { key, task, space, tab, agent, status, since }.
+export function liveSessions(all = shared(SESSIONS) ?? {}, list = spaces(), running = agents(), now = Date.now()) {
+  const out = {}, keep = {};
+  let changed = false;
+  for (const [k, e] of Object.entries(all)) {
+    const sp = list.find((x) => x.id === e.space);
+    // A space missing for now (another machine still loading) keeps its entries a while.
+    if (!sp) { if (list.length && now - e.at > FORGET_SPACE) changed = true; else keep[k] = e; continue; }
+    const tab = e.tab ? sp.tabs.find((t) => t.id === e.tab) : sp.tabs.find((t) => t.name === e.name && !(e.before ?? []).includes(t.id));
+    if (!tab && (e.tab || now - e.at > START_GRACE)) { changed = true; continue; }
+    keep[k] = tab && !e.tab ? { ...e, tab: tab.id } : e;
+    if (keep[k] !== e) changed = true;
+    const agent = tab ? running.find((a) => a.tab === tab.id) ?? null : null;
+    (out[e.url] ??= []).push({ key: k, task: e.task, space: e.space, tab: tab?.id ?? null, agent, status: agent?.status ?? null, since: tab?.working_since ?? null });
+  }
+  return { out, keep: changed ? keep : null };
+}
+
+const took = (since) => {
+  const m = Math.floor((Date.now() - since) / 60000);
+  return m < 1 ? "under a minute" : m < 60 ? `${m} min` : `${Math.floor(m / 60)} h ${m % 60} min`;
+};
+
 /** A text-only action, as Spend draws choices that should not compete with the numbers. */
 // A label in its own color, as GitHub draws it.
 function labelChip(l, c, small = false) {
@@ -126,6 +159,9 @@ export class PullRequest {
     this.search = InputState.new({ placeholder: "Search" });
     this.search.on("change", (_e, cx) => { this.query = this.search.value(); cx.notify(); });
     this.refresh(cx);
+    this.live = {};
+    // A working session's elapsed time moves on.
+    cx.timer.every(30000, (cx) => { if (isShown(this.id) && Object.values(this.live).some((l) => l.some((x) => x.status === "working"))) cx.notify(); });
     // Every minute while shown, every 20 s while a check runs; never under an open picker.
     cx.timer.every(20000, (cx) => {
       if (this.picker || this.accountOpen) return;
@@ -302,9 +338,50 @@ export class PullRequest {
     cx.notify();
   }
 
+  // One session per pull request and task: while it's open, the button goes to it.
   agentTask(task, pr = this.pr) {
+    const open = this.session(pr.url, task);
+    if (open) return this.openSession(open);
     const vars = { number: pr.number, url: pr.url, title: pr.title, head: pr.headRefName, base: pr.baseRefName };
-    startAgent({ name: `#${pr.number} ${TASK_NAMES[task]}`, space: location().space, folder: this.root ?? this.cwd, on: this.on, task: prompt(task, vars, PROMPTS[task](pr)) });
+    const space = location().space, name = `#${pr.number} ${TASK_NAMES[task]}`;
+    const before = (spaces().find((s) => s.id === space)?.tabs ?? []).map((t) => t.id);
+    startAgent({ name, space, folder: this.root ?? this.cwd, on: this.on, task: prompt(task, vars, PROMPTS[task](pr)) }).then((ok) => {
+      if (ok) setShared(SESSIONS, { ...(shared(SESSIONS) ?? {}), [`${pr.url}|${task}`]: { url: pr.url, task, space, name, before, tab: null, at: Date.now() } });
+    });
+  }
+
+  session(url, task) {
+    return (this.live[url] ?? []).find((s) => s.task === task) ?? null;
+  }
+
+  openSession(s) {
+    run("space.select", { id: s.space });
+    if (s.tab) run("tab.select", { id: s.tab });
+    if (s.agent) run("agent.focus", { terminal: s.agent.address });
+  }
+
+  // A session as one line: its state in a word and a color, the agent's own title, Open.
+  sessionRow(s, c, id) {
+    const [verb, noun] = SESSION_WORDS[s.task] ?? ["Working", "Session"];
+    const [color, text] = !s.tab ? [c.dim, "Starting…"]
+      : !s.agent ? [c.dim, `${noun}: the agent quit`]
+      : s.status === "working" ? [c.yellow, s.since ? `${verb} · ${took(s.since)}` : `${verb}…`]
+      : s.status === "blocked" ? [c.violet, `${noun} needs you`]
+      : s.status === "done" ? [c.green, `${noun} ready`]
+      : [c.muted, `${noun} session`];
+    const title = (s.agent?.title ?? "").replace(/^[^\p{L}\p{N}]+/u, "").trim();
+    return h_flex().w_full().min_h(30).px(G.md).gap(G.sm).items_center()
+      .child(div().size(6).flex_none().rounded_full().bg(color)
+        .when(!s.tab || s.status === "working", (el) => el.loop("opacity", { from: 0.3, to: 1, period: 1600 })))
+      .child(div().flex_none().text_size(12).text_color(color === c.dim ? c.muted : color).child(text))
+      .child(div().flex_1().min_w(0).truncate().text_size(11.5).text_color(c.dim).child(title && title !== noun ? title : ""))
+      .child(quietLink(`${id}-open`, "Open", () => this.openSession(s), c, { size: 12, color: c.text, label: `Open the ${noun.toLowerCase()} session` }));
+  }
+
+  // The sessions of a pull request, as a strip under its row or in its card.
+  sessionStrip(url, c, id) {
+    const list = this.live[url] ?? [];
+    return v_flex().w_full().children(list.map((s, j) => this.sessionRow(s, c, `${id}-${j}`).when(j > 0, (el) => el.border_t(1).border_color(c.border))));
   }
 
   // ---- T3 Code's candidate pickers: assignees, reviewers, labels ----
@@ -477,7 +554,8 @@ export class PullRequest {
       const on = p.url === shown, state = this.rowState(p, c), i = n++;
       const talk = visible(p.comments).length;
       const meta = [`#${p.number}`, mine(p) ? "you" : p.author?.login, `updated ${ago(p.updatedAt)}`, talk ? `${talk} comment${talk > 1 ? "s" : ""}` : null].filter(Boolean).join(" · ");
-      return Button.new(`pr-open-${i}`).w_full().px(G.md).py(10).rounded(6).cursor_pointer()
+      const sessions = this.live[p.url] ?? [];
+      const button = Button.new(`pr-open-${i}`).w_full().px(G.md).py(10).rounded(6).cursor_pointer()
         .selected(on)
         .when(on, (el) => el.bg(c.selected))
         .when(!on, (el) => el.hover((s) => s.bg(c.subtle)))
@@ -498,8 +576,13 @@ export class PullRequest {
             .child(div().text_size(12).text_color(state.color === c.dim ? c.muted : state.color).child(state.text))
             .when(p.additions !== undefined, (el) => el.child(div().text_size(12).text_color(c.dim).child(`+${p.additions} −${p.deletions}`)))
             .child(div().flex_1())
-            .when(cfg().pr.rowActions && cfg().pr.tasks.review, (el) => el.child(quietLink(`pr-row-review-${i}`, "Review", () => this.agentTask("review", p), c, { size: 11.5 })))
-            .when(cfg().pr.rowActions && cfg().pr.tasks.describe, (el) => el.child(quietLink(`pr-row-describe-${i}`, "Describe", () => this.agentTask("describe", p), c, { size: 11.5 })))));
+            .when(cfg().pr.rowActions && cfg().pr.tasks.review && !this.session(p.url, "review"), (el) => el.child(quietLink(`pr-row-review-${i}`, "Review", () => this.agentTask("review", p), c, { size: 11.5 })))
+            .when(cfg().pr.rowActions && cfg().pr.tasks.describe && !this.session(p.url, "describe"), (el) => el.child(quietLink(`pr-row-describe-${i}`, "Describe", () => this.agentTask("describe", p), c, { size: 11.5 })))));
+      if (!sessions.length) return button;
+      // A session hangs under its row: one bordered block, the strip on the canvas.
+      return v_flex().w_full().rounded(7).border_1().border_color(c.border).overflow_hidden()
+        .child(button)
+        .child(div().w_full().border_t(1).border_color(c.border).bg(c.canvas).child(this.sessionStrip(p.url, c, `pr-sess-${i}`)));
     };
     return v_flex().w_full().gap(G.md)
       .children(groups.map(([title, rows]) => card(c)
@@ -622,6 +705,9 @@ export class PullRequest {
           .child(div().min_w(0).text_size(11.5).text_color(c.dim).child([pr.author?.login, `updated ${ago(pr.updatedAt)}`].filter(Boolean).join(" · "))))
         .when(Boolean(this.fallback), (el) => el.child(div().text_size(11.5).text_color(c.dim).child(`The newest open one: ${this.branch ?? "this branch"} has none.`)))
         .child(this.tags(c)))
+      // Its agent sessions, near the top where a running review is noticed.
+      .when((this.live[pr.url] ?? []).length > 0, (el) => el.child(div().w_full().rounded(8).border_1().border_color(c.border).bg(c.canvas).overflow_hidden()
+        .child(this.sessionStrip(pr.url, c, "pr-hero-sess"))))
       // The numbers as small tiles, three to a row.
       .child(h_flex().w_full().flex_wrap().gap(6)
         .children(stats.map((s) => v_flex().flex_1().min_w(narrow ? 84 : 96).px(10).py(6).gap(1).rounded(8).bg(c.canvas).border_1().border_color(c.border)
@@ -629,6 +715,7 @@ export class PullRequest {
           .child(div().text_size(11).text_color(c.dim).child(s.unit)))))
       .when(open, (el) => el.child(h_flex().w_full().flex_wrap().gap(G.sm).items_center().pt(G.xs).border_t(1).border_color(c.border)
         .child(primary)
+        .when(cfg().pr.tasks.review && !this.session(pr.url, "review"), (el) => el.child(pill("pr-hero-review", "Review", () => this.agentTask("review"), c)))
         .child(pr.isDraft
           ? pill("pr-ready", this.busy === "Ready" ? "Marking ready…" : "Ready for review", (cx) => this.act("Ready", ["pr", "ready", pr.url], cx), c, { disabled: Boolean(this.busy) })
           : pill("pr-draft", "Back to draft", (cx) => this.act("Draft", ["pr", "ready", pr.url, "--undo"], cx), c, { disabled: Boolean(this.busy) }))
@@ -765,7 +852,7 @@ export class PullRequest {
       .child(this.section(c, "Ask your agent", here ? "in a new tab" : "another repository: explain only"))
       .child(v_flex().w_full().px(G.md).py(G.sm)
       .child(h_flex().w_full().flex_wrap().gap(G.sm).py(G.xs)
-        .when(tasks.review, (el) => el.child(pill("pr-review", "Code review", () => this.agentTask("review"), c)))
+        .when(tasks.review, (el) => el.child(pill("pr-review", this.session(pr.url, "review") ? "Open review" : "Code review", () => this.agentTask("review"), c)))
         .when(tasks.describe, (el) => el.child(pill("pr-describe", "Describe change", () => this.agentTask("describe"), c, { disabled: !open || !here })))
         .when(tasks.explain, (el) => el.child(pill("pr-explain", "Explain it", () => this.agentTask("explain"), c)))
         .when(tasks.feedback, (el) => el.child(pill("pr-feedback", "Address feedback", () => this.agentTask("feedback"), c, { disabled: !open || !here })))
@@ -829,6 +916,9 @@ export class PullRequest {
     if (isShown(this.id) && (this.stale || key() !== this.context || accountKey() !== this.accountKey)) this.refresh(cx);
     const c = tokens(theme());
     const narrow = (this.width || 368) < 560;
+    const { out, keep } = liveSessions();
+    this.live = out;
+    if (keep) setShared(SESSIONS, keep);
     let body;
     if (this.listing && this.openPrs.length) body = this.openPage(c);
     else if (this.pr) {
